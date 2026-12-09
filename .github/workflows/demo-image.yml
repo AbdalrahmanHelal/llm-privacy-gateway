@@ -1,0 +1,38 @@
+name: demo image
+
+# Renders docs/demo.png from the real demo output and commits it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["gateway/**", "demo/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-core
+      - run: pip install -r requirements.txt pillow
+      - run: python demo/run_demo.py --html /tmp/demo.html
+      - name: Screenshot with the preinstalled Chrome
+        run: |
+          google-chrome --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+            --force-device-scale-factor=1 --window-size=1280,900 --screenshot=/tmp/shot.png file:///tmp/demo.html
+          python -c "
+          from PIL import Image, ImageChops
+          im = Image.open('/tmp/shot.png').convert('RGB')
+          box = ImageChops.difference(im, Image.new('RGB', im.size, 'white')).getbbox()
+          im.crop((0, 0, im.width, box[3] + 26)).save('docs/demo.png', optimize=True)"
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/demo.png
+          git diff --cached --quiet || (git commit -m "Render demo image" && git push)
